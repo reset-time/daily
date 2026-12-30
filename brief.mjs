@@ -16,6 +16,27 @@ const countOK = (n) => Number.isSafeInteger(n) && n >= 0;
 const signed = (n) => (n > 0 ? "+" : "") + n.toFixed(1);
 const number = (n) => n.toLocaleString("en-US");
 
+// User observations never enter the list of public grants or announcement URLs.
+const observationSources = {
+  openai: ["Codex", "gpt-resets.com", "GPT Resets"],
+  anthropic: ["Claude Code", "claude-reset.com", "Claude Code Resets"],
+  google: ["Antigravity", "gemini-resets.com", "Gemini Resets"],
+  xai: ["Grok", "grok.si-resets.com", "Grok Resets"],
+};
+function observedResets(data, end) {
+  const reports = new Map();
+  for (const r of Array.isArray(data.resetObservations) ? data.resetObservations : []) {
+    if (!Object.hasOwn(observationSources, r?.provider)) continue;
+    const [product, host, name] = observationSources[r.provider];
+    const time = Date.parse(r.at);
+    if (r.kind !== "unannounced" || r.tracker !== host || r.product !== product ||
+        !["some", "all", "unspecified"].includes(r.scope) || !(time <= end && time > end - 30 * day) ||
+        iso(time) !== r.at || r.source_url !== "https://" + host + "/resets/" + r.at.slice(0, 10)) continue;
+    reports.set(product + "/" + time, { product, time, name, url: r.source_url, some: r.scope === "some" });
+  }
+  return [...reports.values()].sort((a, b) => b.time - a.time);
+}
+
 function snapshot(data, now) {
   const end = Date.parse(data.generatedAt);
   if (data.ok !== true || data.standby || !Number.isFinite(end) || end > now || now - end > 25 * 60_000)
@@ -64,7 +85,8 @@ function snapshot(data, now) {
     activity.kind === "unannounced" && activity.tracker === "si-resets.com" &&
     activity.source_url === "https://grok.si-resets.com/" && at <= end && at > end - 30 * day &&
     !latest.some(r => r.product === "Grok Build" && r.time >= at) ? at : null;
-  return { end, rows: temperatures.rows, temperatures, recent, latest, plans, grokReport, count: number(data.posts24hCount) };
+  return { end, rows: temperatures.rows, temperatures, recent, latest, plans, grokReport,
+    observations: observedResets(data, end), count: number(data.posts24hCount) };
 }
 
 // Generated copy uses ASCII, Latin-1, Korean and a small number of punctuation marks.
@@ -135,8 +157,10 @@ function sourceLink(r, ko) {
 
 const credits = [
   "[Claude Resets](https://claude-resets.com/)",
-  "[Gemini Resets](https://gemini-resets.com/)",
-  "[Grok Resets](https://grok.si-resets.com/)",
+  "Data from [GPT Resets](https://gpt-resets.com/)",
+  "Data from [Claude Code Resets](https://claude-reset.com/)",
+  "Data from [Gemini Resets](https://gemini-resets.com/)",
+  "Data from [Grok Resets](https://grok.si-resets.com/)",
   "[ResetGemini](https://resetgemini.com/)",
   "[Retro AI Tracker for Codex](https://retroaitracker.com/codex-resets)",
   "[Retro AI Tracker for Claude Code](https://retroaitracker.com/claude-resets)",
@@ -186,7 +210,14 @@ function report(view, ko, stamp) {
   if (plans.length) result.push(ko ? "### 예정 및 확인 대기" : "### Scheduled or pending", list(plans));
   const earlier = latest.filter((item) => !recent.includes(item));
   if (earlier.length) result.push(ko ? "### 다른 제품의 최근 기록" : "### Most recent earlier resets by product", list(earlier));
-  if (view.grokReport) result.push(ko
+  if (view.observations.length) result.push(
+    ko ? "### 공식 발표 없는 리셋 제보 · 최근 30일" : "### Unannounced reset reports in the past 30 days",
+    ko ? "사용자가 한도 복구를 관측한 시각입니다. 공개 리셋 건수에서 제외했습니다."
+       : "These times reflect user reports of restored limits. We exclude them from public reset counts.",
+    view.observations.map(r => `- **${r.product}** · ${stamp(r.time)}` +
+      (r.some ? (ko ? " · 일부 계정" : " · Some accounts") : "") + ` · [${r.name}](${r.url})`).join("\n")
+  );
+  if (view.grokReport && !view.observations.some(r => r.product === "Grok" && r.time === view.grokReport)) result.push(ko
     ? `**Grok 사용자 제보** · [SI Resets](https://grok.si-resets.com/)에 따르면 ${stamp(view.grokReport)} 무렵 한도가 복구됐다는 제보가 있었습니다. Grok Build의 공식 리셋 건수에서는 제외했습니다.`
     : `**Grok user reports** · [SI Resets](https://grok.si-resets.com/) recorded reports of restored limits around ${stamp(view.grokReport)}. We exclude this unannounced change from confirmed Grok Build resets.`);
   result.push(
