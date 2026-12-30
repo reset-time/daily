@@ -118,7 +118,7 @@ function xPost({ end, rows, recent, plans, count }, ko, stamp) {
 function announcementURL(r) {
   const url = r.source_url;
   if (typeof url !== "string" || !/^https:\/\/[a-z0-9.-]+\/[a-zA-Z0-9._/#%+~-]+$/.test(url) ||
-      !/(^|\.)(x\.com|openai\.com|anthropic\.com|claude\.com|claude\.ai|google\.com|ai\.google\.dev|antigravity\.google|blog\.google|developers\.googleblog\.com|cursor\.com|x\.ai|grok\.com|github\.com)$/.test(new URL(url).hostname))
+      !/(^|\.)(x\.com|openai\.com|learn\.chatgpt\.com|anthropic\.com|claude\.com|claude\.ai|google\.com|ai\.google\.dev|antigravity\.google|blog\.google|developers\.googleblog\.com|cursor\.com|x\.ai|grok\.com|github\.com)$/.test(new URL(url).hostname))
     throw Error("Unexpected announcement link");
   return url;
 }
@@ -182,6 +182,8 @@ function report({ end, rows, temperatures, recent, latest, plans, count }, ko, s
   result.push(
     ko ? "계정별 사용 한도와 갱신 시각은 각 서비스에서 확인하세요." : "Check your account for personal usage limits and reset times.",
     ko ? "### 리셋 자료 출처" : "### Reset data sources",
+    ko ? "공식 공지에서 리셋을 먼저 확인합니다. 누락된 기록은 아래 자료로 보완합니다."
+       : "We check provider announcements first and use these archives to fill gaps.",
     credits,
     ko ? "리셋 시각을 한국 시간으로 변환하고 제품별로 분류한 뒤 중복을 제거했습니다."
        : "Reset Time groups events by product, converts timestamps to UTC and removes duplicates.",
