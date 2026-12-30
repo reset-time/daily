@@ -29,20 +29,27 @@ export async function connectTelegram(token, request = fetch) {
   const member = await api("getChatMember", { chat_id: chat.id, user_id: bot.id });
   if (member.user?.id !== bot.id || member.status !== "administrator" || member.can_post_messages !== true)
     throw Error("The Telegram bot cannot post in the Reset Time channel.");
-  return async (text, image) => {
-    if (typeof text !== "string" || !text.trim() || text.length > 4096) throw Error("Invalid Telegram post.");
+  return async (text, image, { html = false } = {}) => {
+    if (typeof text !== "string" || !text.trim()) throw Error("Invalid Telegram post.");
+    const length = html ? text.replace(/<[^>]+>/g, "").length : text.length;
+    if (length > 4096) throw Error("Invalid Telegram post.");
     let message;
-    if (image && text.length <= 1024) {
+    if (image && length <= 1024) {
       const form = new FormData();
       form.set("chat_id", String(chat.id));
       form.set("caption", text);
+      if (html) form.set("parse_mode", "HTML");
       form.set("photo", new Blob([image], { type: "image/png" }), "reset-time.png");
       message = await api("sendPhoto", form);
     } else {
-      message = await api("sendMessage", { chat_id: chat.id, text, link_preview_options: { is_disabled: true } });
+      message = await api("sendMessage", { chat_id: chat.id, text, ...(html ? {parse_mode:"HTML"} : {}),
+        link_preview_options: { is_disabled: true } });
     }
     if (message.chat?.id !== chat.id || !Number.isSafeInteger(message.message_id) || message.message_id < 1)
       throw Error("Check Telegram delivery before retrying.");
+    if (message.author_signature || message.sender_chat?.id !== chat.id)
+      console.warn("Check sender visibility in the public channel.");
+    else console.log("Channel is the sender. No author signature.");
     return "Telegram published https://t.me/" + channel + "/" + message.message_id;
   };
 }
