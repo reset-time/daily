@@ -1,9 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { kstDate, loadDashboard, renderBrief } from "./brief.mjs";
 
 const repo = "reset-time/daily";
+
+// Midnight UTC is 09:00 Seoul, including at the year boundary.
+// A recovery run must not issue a second edition or publish tomorrow's edition early.
+export function waitForNine(now) {
+  const wait = Date.parse(kstDate(now) + "T00:00:00Z") - now;
+  if (wait > 14 * 60_000) throw Error("Outside the daily release window.");
+  return Math.max(0, wait);
+}
 
 export function shouldPublish(env) {
   return env.GITHUB_ACTIONS === "true" && env.GITHUB_REPOSITORY === repo &&
@@ -51,6 +60,13 @@ export async function publishDay({ now = Date.now(), exists = existsSync, load =
 
 if (import.meta.main) {
   const job = { publish: shouldPublish(process.env) };
+  if (job.publish && process.env.GITHUB_EVENT_NAME === "schedule") {
+    const wait = waitForNine(Date.now());
+    if (wait) {
+      console.log("Waiting for 09:00 Asia/Seoul before fetching live data.");
+      await delay(wait);
+    }
+  }
   if (process.env.BUFFER_API_KEY) {
     const { connectX } = await import("./buffer.mjs");
     const connect = () => connectX(process.env.BUFFER_API_KEY);

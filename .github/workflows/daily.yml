@@ -1,7 +1,9 @@
 name: Reset Time daily
 on:
   schedule:
-    # 09:00 KST, plus one recovery check for a delayed run or stale snapshot.
+    # Give the runner a head start before the hourly rush. Publication waits for 09:00 KST.
+    - cron: "47 23 * * *"
+    # Also try at 09:00 and 09:23 KST if a run was dropped or data was stale.
     - cron: "0,23 0 * * *"
   workflow_dispatch:
     inputs:
@@ -20,9 +22,11 @@ jobs:
   daily:
     if: github.repository == 'reset-time/daily' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
