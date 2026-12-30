@@ -23,7 +23,7 @@ const observationSources = {
   google: ["Antigravity", "gemini-resets.com", "Gemini Resets"],
   xai: ["Grok", "grok.si-resets.com", "Grok Resets"],
 };
-function observedResets(data, end) {
+function observedResets(data, end, latest) {
   const reports = new Map();
   for (const r of Array.isArray(data.resetObservations) ? data.resetObservations : []) {
     if (!Object.hasOwn(observationSources, r?.provider)) continue;
@@ -32,7 +32,8 @@ function observedResets(data, end) {
     if (r.kind !== "unannounced" || r.tracker !== host || r.product !== product ||
         !["some", "all", "unspecified"].includes(r.scope) || !(time <= end && time > end - 30 * day) ||
         iso(time) !== r.at || r.source_url !== "https://" + host + "/resets/" + r.at.slice(0, 10)) continue;
-    reports.set(product + "/" + time, { product, time, name, url: r.source_url, some: r.scope === "some" });
+    if (latest.some(e => e.provider === r.provider && e.time >= time) || reports.get(product)?.time >= time) continue;
+    reports.set(product, { product, time, name, url: r.source_url, some: r.scope === "some" });
   }
   return [...reports.values()].sort((a, b) => b.time - a.time);
 }
@@ -86,7 +87,7 @@ function snapshot(data, now) {
     activity.source_url === "https://grok.si-resets.com/" && at <= end && at > end - 30 * day &&
     !latest.some(r => r.product === "Grok Build" && r.time >= at) ? at : null;
   return { end, rows: temperatures.rows, temperatures, recent, latest, plans, grokReport,
-    observations: observedResets(data, end), count: number(data.posts24hCount) };
+    observations: observedResets(data, end, latest), count: number(data.posts24hCount) };
 }
 
 // Generated copy uses ASCII, Latin-1, Korean and a small number of punctuation marks.
@@ -211,13 +212,13 @@ function report(view, ko, stamp) {
   const earlier = latest.filter((item) => !recent.includes(item));
   if (earlier.length) result.push(ko ? "### 다른 제품의 최근 기록" : "### Most recent earlier resets by product", list(earlier));
   if (view.observations.length) result.push(
-    ko ? "### 공식 발표 없는 리셋 제보 · 최근 30일" : "### Unannounced reset reports in the past 30 days",
+    ko ? "### 공식 발표 없는 최신 리셋 제보" : "### Latest unannounced reset reports",
     ko ? "사용자가 한도 복구를 관측한 시각입니다. 공개 리셋 건수에서 제외했습니다."
        : "These times reflect user reports of restored limits. We exclude them from public reset counts.",
     view.observations.map(r => `- **${r.product}** · ${stamp(r.time)}` +
       (r.some ? (ko ? " · 일부 계정" : " · Some accounts") : "") + ` · [${r.name}](${r.url})`).join("\n")
   );
-  if (view.grokReport && !view.observations.some(r => r.product === "Grok" && r.time === view.grokReport)) result.push(ko
+  if (view.grokReport && !view.observations.some(r => r.product === "Grok" && r.time >= view.grokReport)) result.push(ko
     ? `**Grok 사용자 제보** · [SI Resets](https://grok.si-resets.com/)에 따르면 ${stamp(view.grokReport)} 무렵 한도가 복구됐다는 제보가 있었습니다. Grok Build의 공식 리셋 건수에서는 제외했습니다.`
     : `**Grok user reports** · [SI Resets](https://grok.si-resets.com/) recorded reports of restored limits around ${stamp(view.grokReport)}. We exclude this unannounced change from confirmed Grok Build resets.`);
   result.push(
