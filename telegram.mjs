@@ -1,5 +1,7 @@
 // Only accept the dedicated public broadcast channel, never a DM or a group.
 const channel = "ResetTimeDaily";
+// Refuse to follow the handle if it is ever transferred to another channel.
+const channelId = -1006029563643;
 export async function connectTelegram(token, request = fetch) {
   if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(token || "")) throw Error("Missing or invalid Telegram bot token.");
   async function api(method, input = {}) {
@@ -19,9 +21,10 @@ export async function connectTelegram(token, request = fetch) {
     return data.result;
   }
   const bot = await api("getMe");
-  if (!bot.is_bot || !Number.isSafeInteger(bot.id)) throw Error("Telegram bot identity unavailable.");
+  if (!bot.is_bot || !Number.isSafeInteger(bot.id) || bot.username?.toLowerCase() !== "resettimedailybot")
+    throw Error("Expected the publishing bot @ResetTimeDailyBot.");
   const chat = await api("getChat", { chat_id: "@" + channel });
-  if (chat.type !== "channel" || !Number.isSafeInteger(chat.id) || chat.id >= 0 ||
+  if (chat.type !== "channel" || chat.id !== channelId ||
       chat.username?.toLowerCase() !== channel.toLowerCase()) throw Error("Unexpected Telegram channel.");
   const member = await api("getChatMember", { chat_id: chat.id, user_id: bot.id });
   if (member.user?.id !== bot.id || member.status !== "administrator" || member.can_post_messages !== true)
