@@ -1,5 +1,7 @@
-// Build both publications from the same public dashboard snapshot.
+// All channels share one public snapshot, including their chart and reset times.
+import { enrich, detailSections, telegramText } from "./temperatures.mjs";
 const home = "https://reset-time.com/";
+const permalink = (date) => "https://github.com/reset-time/daily/blob/main/reports/" + date + ".md";
 const day = 86_400_000;
 const labs = [
   ["openai", "OpenAI", "Codex"],
@@ -33,7 +35,7 @@ function snapshot(data, now) {
     const score = row.comparable && row.opinionatedCount >= data.rule.comparison.minOpinions ? row.score : null;
     const delta = score !== null && row.comparisonCovered === true && scoreOK(row.prevScore) &&
       Number.isFinite(row.delta) && Math.abs(score - row.prevScore - row.delta) < 0.051 ? row.delta : null;
-    return { name, score, delta, mentions: row.totalMentions, opinions: row.opinionatedCount };
+    return { id, name, score, delta, mentions: row.totalMentions, opinions: row.opinionatedCount };
   });
   const isAgent = (r) => labs.some(([id, , product]) => r.provider === id && r.product === product);
   const complete = [], plans = [];
@@ -55,13 +57,15 @@ function snapshot(data, now) {
   plans.sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity));
   const recent = complete.filter((r) => r.time > end - day);
   const latest = labs.map(([, , product]) => complete.find((r) => r.product === product)).filter(Boolean);
-  return { end, rows, recent, latest, plans, count: number(data.posts24hCount) };
+  const temperatures = enrich(data, rows, end);
+  return { end, rows: temperatures.rows, temperatures, recent, latest, plans, count: number(data.posts24hCount) };
 }
 
 // Generated copy uses ASCII, Latin-1, Korean and a small number of punctuation marks.
-// Count other characters conservatively. Only the fixed dashboard URL appears on X.
+// Count only our fixed links at their t.co length. Overcount non-Latin punctuation.
 export function xLength(post) {
-  const plain = post.replaceAll(home, "x".repeat(23));
+  const plain = post.replace(/https:\/\/github\.com\/reset-time\/daily\/blob\/main\/reports\/\d{4}-\d\d-\d\d\.md(?=\s|$)/g, "x".repeat(23))
+    .replaceAll(home, "x".repeat(23));
   return [...plain].reduce((n, c) => n + (c.codePointAt(0) < 0x1100 ? 1 : 2), 0);
 }
 
@@ -86,8 +90,24 @@ function xPost({ end, rows, recent, plans, count }, ko, stamp) {
   const note = ko ? "50° 중립 · 괄호는 직전 24시간 대비" : "50° is neutral. Changes vs. prior 24h.";
   const details = [...(events.length ? events : [summary]), ...upcoming].join("\n");
   const compact = summary + (plans.length ? (ko ? ` · 예정/확인 중 ${plans.length}건` : ` · ${plans.length} planned or pending`) : "");
+  const link = permalink(kstDate(end));
+  const weekly = rows.some((r) => r.week !== null);
+  const combined = rows.map((r) => {
+    const value = r.score === null ? (ko ? "부족" : "n/a") : r.score.toFixed(1) + "°";
+    return r.name + " " + value + (r.delta === null ? "" : " (" + signed(r.delta) + ")") +
+      " / " + (r.week === null ? "n/a" : r.week.toFixed(1) + "°");
+  });
+  const rich = (resets, includeTime) => [
+    (ko ? "AI 민심" : "AI sentiment") + " · " + (ko ? count + "건" : count + " posts in 24h") + (includeTime ? " · " + stamp(end) : ""),
+    (ko ? "24시간 (전일 대비) / 7일 · 50° 중립" : "24h (vs prior day) / 7d · 50° neutral") + "\n" + combined.join("\n"),
+    resets, (ko ? "7일 상세 " : "7-day report ") + link,
+  ].join("\n\n");
+  if (weekly) {
+    for (const candidate of [rich(details, true), rich(details, false), rich(compact, true), rich(compact, false)])
+      if (xLength(candidate) <= 280) return candidate;
+  }
   const build = (resets, key) => [
-    headline + " · " + stamp(end), scores.join("\n"), key, resets, home,
+    headline + " · " + stamp(end), scores.join("\n"), key, resets, link,
   ].filter(Boolean).join("\n\n");
   for (const candidate of [build(details, note), build(details, ""), build(compact, note), build(compact, "")])
     if (xLength(candidate) <= 280) return candidate;
@@ -113,7 +133,7 @@ const credits = [
   "Data from [SI Resets](https://si-resets.com/)",
 ].join(" · ");
 
-function report({ end, rows, recent, latest, plans, count }, ko, stamp) {
+function report({ end, rows, temperatures, recent, latest, plans, count }, ko, stamp) {
   const date = kstDate(end);
   const changes = rows.filter((r) => r.delta !== null).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
   const lead = changes[0];
@@ -137,6 +157,7 @@ function report({ end, rows, recent, latest, plans, count }, ko, stamp) {
     ].join("\n"),
     ko ? "50°가 중립입니다. 한 글에 여러 제공사가 언급될 수 있습니다. 의견 수나 출처가 부족하면 지수와 변화를 표시하지 않습니다."
        : "50° is neutral. One post can mention several labs. Scores require enough opinions from multiple sources. A dash means the change is unavailable.",
+    ...detailSections(temperatures, ko),
     ko ? "## 공개 사용량 리셋" : "## Public quota resets",
   ];
   const labels = ko
@@ -175,6 +196,8 @@ export function renderBrief(data, lang = "en", now = Date.now()) {
     date: kstDate(view.end),
     x: xPost(view, ko, (time) => stamp(time).slice(5)),
     github: report(view, ko, stamp),
+    telegram: telegramText(view, permalink(kstDate(view.end)), stamp, ko),
+    chart: view.temperatures,
   };
 }
 

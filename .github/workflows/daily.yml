@@ -11,6 +11,10 @@ on:
         description: "Publish today's edition if it has not already been archived"
         type: boolean
         default: false
+      verify_image:
+        description: "In preview only, upload one test chart to Buffer without posting"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -31,7 +35,13 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Install pinned chart renderer
+        run: npm ci --ignore-scripts --no-audit --no-fund --fetch-retries 1 --fetch-timeout 30000
+        continue-on-error: true
       - run: node publish.mjs
         env:
           PUBLISH: ${{ inputs.publish }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_IMAGE_API_KEY: ${{ secrets.BUFFER_IMAGE_API_KEY }}
+          VERIFY_IMAGE: ${{ inputs.verify_image }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
