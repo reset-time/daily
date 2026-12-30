@@ -1,0 +1,33 @@
+name: Reset Time daily
+on:
+  schedule:
+    # 09:00 KST, plus one recovery check for a delayed run or stale snapshot.
+    - cron: "0,23 0 * * *"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish today's edition if it has not already been archived"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+concurrency:
+  group: reset-time-daily
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    if: github.repository == 'reset-time/daily' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: node publish.mjs
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
