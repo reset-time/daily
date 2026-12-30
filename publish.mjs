@@ -26,7 +26,8 @@ export function frontPage(brief) {
   return [
     brief.github,
     "---",
-    `[Daily archive](reports/) · [Permalink](reports/${brief.date}.md) · Updated daily at 09:00 KST (00:00 UTC).`,
+    `[Daily archive](reports/) · [Permalink](reports/${brief.date}.md) · [Telegram](https://t.me/ResetTimeDaily) · [X](https://x.com/ResetTimeDaily)`,
+    "Published daily at 09:00 KST (00:00 UTC).",
     "",
   ].join("\n\n");
 }
@@ -73,7 +74,7 @@ export async function publishDay({ now = Date.now(), exists = existsSync, load =
   await save(brief, image);
   const channels = [
     ...(send ? [["X", send, brief.x]] : []),
-    ...(telegram ? [["Telegram", telegram, brief.telegram]] : []),
+    ...(telegram ? [["Telegram", telegram, image ? brief.telegramCaption : brief.telegram]] : []),
   ];
   const deliveries = await Promise.allSettled(channels.map(async ([, deliver, message]) => deliver(message, image)));
   const failures = [];
@@ -112,7 +113,7 @@ if (import.meta.main) {
   if (process.env.TELEGRAM_BOT_TOKEN) {
     const { connectTelegram } = await import("./telegram.mjs");
     const connect = () => connectTelegram(process.env.TELEGRAM_BOT_TOKEN);
-    if (job.publish) job.telegram = async (text, image) => (await connect())(text, image);
+    if (job.publish) job.telegram = async (text, image) => (await connect())(text, image, { html: !!image });
     else {
       await connect();
       console.log("Telegram verified @ResetTimeDaily. No Telegram post submitted.");
@@ -126,5 +127,5 @@ if (import.meta.main) {
     await verifyImage(image);
     console.log("Buffer accepted the PNG. No X post submitted.");
   }
-  if (brief && status === "preview") console.log(brief.telegram);
+  if (brief && status === "preview") console.log(image ? brief.telegramCaption : brief.telegram);
 }

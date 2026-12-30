@@ -107,4 +107,45 @@ export function telegramText(view, link, time, ko) {
     (ko ? "상세 보고서와 출처" : "Full report and sources") + "\n" + link,
   ].filter(Boolean).join("\n\n");
 }
+// Avoid tabular spacing. Telegram's web preview collapses whitespace even in preformatted blocks.
+// All display names and status labels are local. Only validated announcement URLs are linked.
+export function telegramCaption(view, link, time, announcementURL) {
+  const { rows, recent, plans, temperatures: { end, min, posts } } = view;
+  const dated = time(end);
+  const title = "<b>Reset Time · " + dated.slice(0,10) + "</b>\n" +
+    num(posts) + " public posts in the 24h to " + dated.slice(11);
+  const scores = ["<b>AI sentiment · 24h (change) and 7d</b>",
+    ...rows.map(r => r.name + " " + temp(r.score) + change(r.delta).replace("-", "−") + " · 7d " + temp(r.week)),
+    "50° is neutral." + (rows.some(r => r.score === null || r.week === null)
+      ? " A dash means limited data. Scores need " + min + "+ clear opinions from multiple sources." : ""),
+  ].join("\n");
+  const breakdown = rows.some(r => r.mix) ? ["<b>24h mentions</b>\nPositive / neutral or unclear / negative",
+    ...rows.filter(r => r.mix).map(r => r.name + " " + r.mix.map(num).join(" / ")),
+  ].join("\n") : "";
+  const labels = { regular: "reset", banked: "banked reset", scheduled: "scheduled by",
+    pending: "awaiting confirmation", untimed: "planned, time TBD" };
+  const events = [...recent, ...plans];
+  const lines = events.slice(0, 6).map(r =>
+    '<a href="' + announcementURL(r) + '">' + r.product + '</a> · ' + labels[r.status] +
+    (r.time === null ? "" : " · " + time(r.time).slice(5)));
+  const footer = '<a href="' + link + '">Full report and sources</a> · <a href="https://reset-time.com/">Live dashboard</a>';
+  const summary = "<b>Public quota resets</b>" + (recent.length ? "" : "\nNo new resets confirmed in 24h.");
+  const render = (lead, mix, n) => [
+    title, lead, scores, mix,
+    [summary, ...lines.slice(0,n), events.length > n ? (events.length - n) + " more in the report." : ""]
+      .filter(Boolean).join("\n"),
+    footer,
+  ].filter(Boolean).join("\n\n");
+  // Count after entity parsing, preserving the chart and direct links on busy days.
+  const fits = s => s.replace(/<[^>]+>/g, "").length <= 1024;
+  const full = render(insight(rows, false), breakdown, lines.length);
+  if (fits(full)) return full;
+  const shorter = render("", breakdown, lines.length);
+  if (fits(shorter)) return shorter;
+  for (let n = lines.length; n >= 0; n--) {
+    const compact = render("", "", n);
+    if (fits(compact)) return compact;
+  }
+  return title + "\n\n" + footer;
+}
 export { stamp };

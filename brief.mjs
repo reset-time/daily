@@ -1,5 +1,5 @@
 // All channels share one public snapshot, including their chart and reset times.
-import { enrich, detailSections, telegramText } from "./temperatures.mjs";
+import { enrich, detailSections, telegramText, telegramCaption } from "./temperatures.mjs";
 const home = "https://reset-time.com/";
 const permalink = (date) => "https://github.com/reset-time/daily/blob/main/reports/" + date + ".md";
 const day = 86_400_000;
@@ -115,11 +115,15 @@ function xPost({ end, rows, recent, plans, count }, ko, stamp) {
 }
 
 // Do not interpolate free-form text or unvalidated link syntax into public Markdown.
-function sourceLink(r, ko) {
+function announcementURL(r) {
   const url = r.source_url;
   if (typeof url !== "string" || !/^https:\/\/[a-z0-9.-]+\/[a-zA-Z0-9._/#%+~-]+$/.test(url) ||
-      !/(^|\.)(x\.com|openai\.com|anthropic\.com|claude\.com|claude\.ai|google\.com|ai\.google\.dev|antigravity\.google|x\.ai|grok\.com|github\.com)$/.test(new URL(url).hostname))
+      !/(^|\.)(x\.com|openai\.com|anthropic\.com|claude\.com|claude\.ai|google\.com|ai\.google\.dev|antigravity\.google|blog\.google|developers\.googleblog\.com|cursor\.com|x\.ai|grok\.com|github\.com)$/.test(new URL(url).hostname))
     throw Error("Unexpected announcement link");
+  return url;
+}
+function sourceLink(r, ko) {
+  const url = announcementURL(r);
   return `[${ko ? "발표 원문" : "Announcement"}](${url})`;
 }
 
@@ -197,6 +201,7 @@ export function renderBrief(data, lang = "en", now = Date.now()) {
     x: xPost(view, ko, (time) => stamp(time).slice(5)),
     github: report(view, ko, stamp),
     telegram: telegramText(view, permalink(kstDate(view.end)), stamp, ko),
+    telegramCaption: ko ? undefined : telegramCaption(view, permalink(kstDate(view.end)), stamp, announcementURL),
     chart: view.temperatures,
   };
 }

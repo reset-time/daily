@@ -81,4 +81,6 @@ Reset Time groups events by product, converts timestamps to UTC and removes dupl
 
 ---
 
-[Daily archive](reports/) · [Permalink](reports/2026-12-30.md) · Updated daily at 09:00 KST (00:00 UTC).
+[Daily archive](reports/) · [Permalink](reports/2026-12-30.md) · [Telegram](https://t.me/ResetTimeDaily) · [X](https://x.com/ResetTimeDaily)
+
+Published daily at 09:00 KST (00:00 UTC).
