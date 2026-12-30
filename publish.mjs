@@ -51,9 +51,17 @@ export async function publishDay({ now = Date.now(), exists = existsSync, load =
 
 if (import.meta.main) {
   const job = { publish: shouldPublish(process.env) };
-  if (job.publish && process.env.BUFFER_API_KEY) {
-    const { publishX } = await import("./buffer.mjs");
-    job.send = (text) => publishX(text, process.env.BUFFER_API_KEY);
+  if (process.env.BUFFER_API_KEY) {
+    const { connectX } = await import("./buffer.mjs");
+    const connect = () => connectX(process.env.BUFFER_API_KEY);
+    if (job.publish) {
+      job.send = async (text) => (await connect())(text);
+    } else {
+      await connect();
+      console.log("Buffer verified @ResetTimeDaily. No X post submitted.");
+    }
+  } else {
+    console.log("Buffer is not configured. X publishing is inactive.");
   }
   const { status, brief, result } = await publishDay(job);
   console.log(status);

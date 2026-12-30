@@ -12,8 +12,8 @@ function isTarget(channel) {
   return true;
 }
 
-export async function publishX(text, key, request = fetch) {
-  if (!key || !text || xLength(text) > 280) throw Error("Missing key or invalid post");
+export async function connectX(key, request = fetch) {
+  if (!key) throw Error("Missing Buffer key");
   async function query(operation, variables = {}) {
     const response = await request("https://api.buffer.com", {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(20_000),
@@ -39,14 +39,17 @@ export async function publishX(text, key, request = fetch) {
   if (channel.isDisconnected || channel.isLocked || channel.isQueuePaused)
     throw Error("@ResetTimeDaily is disconnected, locked or paused.");
 
-  const { createPost } = await query(`mutation Publish($input: CreatePostInput!) {
-    createPost(input: $input) {
-      ... on PostActionSuccess { post { id status } }
-      ... on MutationError { message }
-    }
-  }`, { input: { channelId: channel.id, text, schedulingType: "automatic", mode: "shareNow" } });
-  const post = createPost?.post;
-  if (!post?.id || !post.status || ["error", "failed", "draft"].includes(post.status))
-    throw Error("Buffer did not confirm the submission. Inspect Buffer before retrying.");
-  return `Buffer accepted ${post.id} for @ResetTimeDaily. Status ${post.status}.`;
+  return async (text) => {
+    if (!text || xLength(text) > 280) throw Error("Invalid X post");
+    const { createPost } = await query(`mutation Publish($input: CreatePostInput!) {
+      createPost(input: $input) {
+        ... on PostActionSuccess { post { id status } }
+        ... on MutationError { message }
+      }
+    }`, { input: { channelId: channel.id, text, schedulingType: "automatic", mode: "shareNow" } });
+    const post = createPost?.post;
+    if (!post?.id || !post.status || ["error", "failed", "draft"].includes(post.status))
+      throw Error("Buffer did not confirm the submission. Inspect Buffer before retrying.");
+    return `Buffer accepted ${post.id} for @ResetTimeDaily. Status ${post.status}.`;
+  };
 }
