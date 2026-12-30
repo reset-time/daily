@@ -58,7 +58,13 @@ function snapshot(data, now) {
   const recent = complete.filter((r) => r.time > end - day);
   const latest = labs.map(([, , product]) => complete.find((r) => r.product === product)).filter(Boolean);
   const temperatures = enrich(data, rows, end);
-  return { end, rows: temperatures.rows, temperatures, recent, latest, plans, count: number(data.posts24hCount) };
+  const activity = data.grokActivity;
+  const at = Date.parse(activity?.at);
+  const grokReport = activity?.provider === "xai" && activity.product === "Grok" &&
+    activity.kind === "unannounced" && activity.tracker === "si-resets.com" &&
+    activity.source_url === "https://grok.si-resets.com/" && at <= end && at > end - 30 * day &&
+    !latest.some(r => r.product === "Grok Build" && r.time >= at) ? at : null;
+  return { end, rows: temperatures.rows, temperatures, recent, latest, plans, grokReport, count: number(data.posts24hCount) };
 }
 
 // Generated copy uses ASCII, Latin-1, Korean and a small number of punctuation marks.
@@ -137,7 +143,8 @@ const credits = [
   "Data from [SI Resets](https://si-resets.com/)",
 ].join(" · ");
 
-function report({ end, rows, temperatures, recent, latest, plans, count }, ko, stamp) {
+function report(view, ko, stamp) {
+  const { end, rows, temperatures, recent, latest, plans, count } = view;
   const date = kstDate(end);
   const changes = rows.filter((r) => r.delta !== null).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
   const lead = changes[0];
@@ -179,6 +186,9 @@ function report({ end, rows, temperatures, recent, latest, plans, count }, ko, s
   if (plans.length) result.push(ko ? "### 예정 및 확인 대기" : "### Scheduled or pending", list(plans));
   const earlier = latest.filter((item) => !recent.includes(item));
   if (earlier.length) result.push(ko ? "### 다른 제품의 최근 기록" : "### Most recent earlier resets by product", list(earlier));
+  if (view.grokReport) result.push(ko
+    ? `**Grok 사용자 제보** · [SI Resets](https://grok.si-resets.com/)에 따르면 ${stamp(view.grokReport)} 무렵 한도가 복구됐다는 제보가 있었습니다. Grok Build의 공식 리셋 건수에서는 제외했습니다.`
+    : `**Grok user reports** · [SI Resets](https://grok.si-resets.com/) recorded reports of restored limits around ${stamp(view.grokReport)}. We exclude this unannounced change from confirmed Grok Build resets.`);
   result.push(
     ko ? "계정별 사용 한도와 갱신 시각은 각 서비스에서 확인하세요." : "Check your account for personal usage limits and reset times.",
     ko ? "### 리셋 자료 출처" : "### Reset data sources",
