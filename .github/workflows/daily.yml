@@ -1,10 +1,11 @@
 name: Reset Time daily
+run-name: ${{ inputs.edition && format('09:00 KST · {0}', inputs.edition) || (github.event_name == 'schedule' && 'Scheduled recovery' || (inputs.publish && 'Publish or repair today' || 'Preview')) }}
 on:
   schedule:
-    # Give the runner a head start before the hourly rush. Publication waits for 09:00 KST.
-    - cron: "47 23 * * *"
-    # Also try at 09:00 and 09:23 KST if a run was dropped or data was stale.
-    - cron: "0,23 0 * * *"
+    # Backups only. The previous edition normally queues the next run a day ahead.
+    - cron: "43,54 23 * * *"
+    - cron: "6,26,51 0 * * *"
+    - cron: "19 1 * * *"
   workflow_dispatch:
     inputs:
       publish:
@@ -15,18 +16,44 @@ on:
         description: "In preview only, upload one test chart to Buffer without posting"
         type: boolean
         default: false
+      edition:
+        description: "Internal timer only. Leave empty to run now."
+        type: string
+        default: ""
+      recovery:
+        description: "Internal timer only. Use the shorter wait after a late edition."
+        type: boolean
+        default: false
 
-permissions:
-  contents: write
-concurrency:
-  group: reset-time-daily
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
-  daily:
-    if: github.repository == 'reset-time/daily' && github.ref == 'refs/heads/main'
+  # Server-side wait, outside the publishing lock. No runner or secrets held overnight.
+  timer:
+    if: github.repository == 'reset-time/daily' && github.ref == 'refs/heads/main' && inputs.publish && inputs.edition != ''
+    environment: ${{ inputs.recovery && 'daily-recovery' || 'daily-overnight' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 3
+    steps:
+      - name: Check the intended Seoul date
+        env:
+          EDITION: ${{ inputs.edition }}
+        run: test "$EDITION" = "$(TZ=Asia/Seoul date +%F)"
+
+  daily:
+    needs: timer
+    if: >-
+      !cancelled() && github.repository == 'reset-time/daily' && github.ref == 'refs/heads/main' &&
+      (needs.timer.result == 'success' || needs.timer.result == 'skipped')
+    concurrency:
+      group: reset-time-daily
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.recovery && 100 || 30 }}
+    outputs:
+      day: ${{ steps.finished.outputs.day }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,7 +68,51 @@ jobs:
       - run: node publish.mjs
         env:
           PUBLISH: ${{ inputs.publish }}
+          EDITION: ${{ inputs.edition }}
+          RECOVERY: ${{ inputs.recovery }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           BUFFER_IMAGE_API_KEY: ${{ secrets.BUFFER_IMAGE_API_KEY }}
           VERIFY_IMAGE: ${{ inputs.verify_image }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      - name: Check today's archive even if a channel failed
+        id: finished
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.publish) }}
+        run: |
+          day=$(TZ=Asia/Seoul date +%F)
+          if [[ "$(date -u +%F)" == "$day" && -f "reports/$day.md" ]]; then
+            echo "day=$day" >> "$GITHUB_OUTPUT"
+          fi
+
+  # A backup run can also repair a missing timer. Only this job can dispatch Actions.
+  queue:
+    needs: daily
+    if: ${{ !cancelled() && needs.daily.outputs.day != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    concurrency:
+      group: reset-time-queue
+      cancel-in-progress: false
+    permissions:
+      actions: write
+    steps:
+      - name: Queue tomorrow once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TODAY: ${{ needs.daily.outputs.day }}
+        run: |
+          set -euo pipefail
+          test "$TODAY" = "$(date -u +%F)"
+          tomorrow=$(date -u -d "$TODAY +1 day" +%F)
+          api="repos/$GITHUB_REPOSITORY/actions/workflows/daily.yml"
+          runs=$(gh api "$api/runs?event=workflow_dispatch&branch=main&per_page=100")
+          if jq -e --arg title "09:00 KST · $tomorrow" \
+              'any(.workflow_runs[]; .display_title == $title and .status != "completed")' <<< "$runs" > /dev/null; then
+            echo "Already queued for $tomorrow."
+            exit 0
+          fi
+          # Environment wait timers are 1,428 min normally and 1,350 min after a late run.
+          recovery=false
+          if (( 10#$(date -u +%H%M) >= 10 )); then recovery=true; fi
+          gh api --method POST "$api/dispatches" -f ref=main -f 'inputs[publish]=true' \
+            -f "inputs[edition]=$tomorrow" -f "inputs[recovery]=$recovery" --jq .html_url
+          echo "Queued for $tomorrow at 09:00 KST."

@@ -9,9 +9,11 @@ const repo = "reset-time/daily";
 
 // Midnight UTC is 09:00 Seoul, including at the year boundary.
 // A recovery run must not issue a second edition or publish tomorrow's edition early.
-export function waitForNine(now) {
-  const wait = Date.parse(kstDate(now) + "T00:00:00Z") - now;
-  if (wait > 14 * 60_000) throw Error("Outside the daily release window.");
+export function waitForNine(now, edition = "", recovery = false) {
+  const today = kstDate(now);
+  if (edition && edition !== today) throw Error("Unexpected edition date for Asia/Seoul.");
+  const wait = Date.parse(today + "T00:00:00Z") - now;
+  if (wait > (edition && recovery ? 90 : 20) * 60_000) throw Error("Outside the daily release window.");
   return Math.max(0, wait);
 }
 
@@ -53,12 +55,30 @@ async function archive(brief, image) {
   git("push", "origin", "HEAD:main");
 }
 
+// Only the read-only step can be retried. A push or a post must never be replayed.
+export async function prepareEdition(load, clock, date, retryDelays = [], sleep = delay) {
+  for (let i = 0; ; i++) {
+    try {
+      const snapshot = await load();
+      const now = clock();
+      const brief = renderBrief(snapshot, "en", now);
+      if (date && (kstDate(now) !== date || brief.date !== date))
+        throw Error("Waiting for a snapshot from the current KST date.");
+      return brief;
+    } catch (error) {
+      if (i >= retryDelays.length) throw error;
+      console.warn("Retrying dashboard fetch before publication.");
+      await sleep(retryDelays[i]);
+    }
+  }
+}
+
 // The archive is the daily lock. Never replay a possibly successful delivery.
 export async function publishDay({ now = Date.now(), exists = existsSync, load = loadDashboard,
-  save = archive, send, telegram, draw, publish = false } = {}) {
+  save = archive, send, telegram, draw, publish = false, clock = () => now, retryDelays = [] } = {}) {
   const date = kstDate(now);
   if (publish && exists(`reports/${date}.md`)) return { status: "already archived" };
-  let brief = renderBrief(await load(), "en", now);
+  let brief = await prepareEdition(load, clock, publish ? date : null, retryDelays);
   let image;
   if (draw) {
     try {
@@ -70,7 +90,6 @@ export async function publishDay({ now = Date.now(), exists = existsSync, load =
     }
   }
   if (!publish) return { status: "preview", brief, image };
-  if (brief.date !== date) throw Error("Waiting for a snapshot from the current KST date.");
   await save(brief, image);
   const channels = [
     ...(send ? [["X", send, brief.x]] : []),
@@ -87,13 +106,14 @@ export async function publishDay({ now = Date.now(), exists = existsSync, load =
 }
 
 if (import.meta.main) {
-  const job = { publish: shouldPublish(process.env), draw: png };
-  if (job.publish && process.env.GITHUB_EVENT_NAME === "schedule") {
-    const wait = waitForNine(Date.now());
+  const job = { publish: shouldPublish(process.env), draw: png, clock: Date.now };
+  if (job.publish && (process.env.GITHUB_EVENT_NAME === "schedule" || process.env.EDITION)) {
+    const wait = waitForNine(Date.now(), process.env.EDITION, process.env.RECOVERY === "true");
     if (wait) {
       console.log("Waiting for 09:00 Asia/Seoul before fetching live data.");
       await delay(wait);
     }
+    job.retryDelays = [30_000, 90_000];
   }
   const mediaKey = process.env.BUFFER_IMAGE_API_KEY;
   let verifyImage;
