@@ -1,7 +1,6 @@
 // All channels share one public snapshot, including their chart and reset times.
 import { enrich, detailSections, telegramText, telegramCaption } from "./temperatures.mjs";
-const home = "https://reset-time.com/";
-const permalink = (date) => "https://github.com/reset-time/daily/blob/main/reports/" + date + ".md";
+import { home, permalink } from "./links.mjs";
 const day = 86_400_000;
 const labs = [
   ["openai", "OpenAI", "Codex"],
@@ -94,7 +93,7 @@ function snapshot(data, now) {
 // Count only our fixed links at their t.co length. Overcount non-Latin punctuation.
 export function xLength(post) {
   const plain = post.replace(/https:\/\/github\.com\/reset-time\/daily\/blob\/main\/reports\/\d{4}-\d\d-\d\d\.md(?=\s|$)/g, "x".repeat(23))
-    .replaceAll(home, "x".repeat(23));
+    .replaceAll(home + "/", "x".repeat(23)).replaceAll(home, "x".repeat(23));
   return [...plain].reduce((n, c) => n + (c.codePointAt(0) < 0x1100 ? 1 : 2), 0);
 }
 
@@ -108,7 +107,7 @@ function xPost({ end, rows, recent, plans, count }, ko, stamp) {
     ? (ko ? `24시간 공개 리셋 ${recent.length}건` : `${recent.length} public quota reset${recent.length === 1 ? "" : "s"} in 24h`)
     : (ko ? "24시간 동안 새로 확인된 공개 리셋 없음" : "No public quota resets confirmed in 24h.");
   const events = recent.map((r) => {
-    const kind = r.status === "regular" ? (ko ? "리셋" : "quota reset") : (ko ? "적립형 리셋" : "banked reset");
+    const kind = r.status === "regular" ? (ko ? "리셋" : "reset") : (ko ? "적립형 리셋" : "banked reset");
     return `${r.product} ${kind} · ${stamp(r.time)}`;
   });
   const labels = ko
@@ -119,7 +118,7 @@ function xPost({ end, rows, recent, plans, count }, ko, stamp) {
   const note = ko ? "50° 중립 · 괄호는 직전 24시간 대비" : "50° is neutral. Changes vs. prior 24h.";
   const details = [...(events.length ? events : [summary]), ...upcoming].join("\n");
   const compact = summary + (plans.length ? (ko ? ` · 예정/확인 중 ${plans.length}건` : ` · ${plans.length} planned or pending`) : "");
-  const link = permalink(kstDate(end));
+  const links = home + "\n" + (ko ? "보고서 " : "Report ") + permalink(kstDate(end));
   const weekly = rows.some((r) => r.week !== null);
   const combined = rows.map((r) => {
     const value = r.score === null ? (ko ? "부족" : "n/a") : r.score.toFixed(1) + "°";
@@ -128,17 +127,18 @@ function xPost({ end, rows, recent, plans, count }, ko, stamp) {
   });
   const rich = (resets, includeTime) => [
     (ko ? "AI 민심" : "AI sentiment") + " · " + (ko ? count + "건" : count + " posts in 24h") + (includeTime ? " · " + stamp(end) : ""),
-    (ko ? "24시간 (전일 대비) / 7일 · 50° 중립" : "24h (vs prior day) / 7d · 50° neutral") + "\n" + combined.join("\n"),
-    resets, (ko ? "7일 상세 " : "7-day report ") + link,
+    (ko ? "24시간 (전일 대비) / 7일 · 50° 중립" : "24h (change) / 7d · 50° neutral") + "\n" + combined.join("\n"),
+    resets, links,
   ].join("\n\n");
   if (weekly) {
     for (const candidate of [rich(details, true), rich(details, false), rich(compact, true), rich(compact, false)])
       if (xLength(candidate) <= 280) return candidate;
   }
   const build = (resets, key) => [
-    headline + " · " + stamp(end), scores.join("\n"), key, resets, link,
+    headline + " · " + stamp(end), scores.join("\n"), key, resets, links,
   ].filter(Boolean).join("\n\n");
-  for (const candidate of [build(details, note), build(details, ""), build(compact, note), build(compact, "")])
+  for (const candidate of [build(details, note), build(details, ""), build(compact, note), build(compact, ""),
+    [headline, scores.join("\n"), compact, links].join("\n\n")])
     if (xLength(candidate) <= 280) return candidate;
   throw Error("Review required. The X draft exceeds 280 weighted characters.");
 }
@@ -175,6 +175,7 @@ function report(view, ko, stamp) {
   const lead = changes[0];
   const result = [
     `# Reset Time · ${date}`,
+    (ko ? "실시간 대시보드" : "Live dashboard") + " · <" + home + ">",
     ko ? `${stamp(end)} 기준 지난 24시간 동안 공개 게시물 **${count}건**을 분석했습니다.`
        : `**${count} public posts** in the 24 hours ending ${stamp(end)}.`,
     ko ? "## AI 서비스별 민심" : "## AI sentiment",
@@ -229,8 +230,8 @@ function report(view, ko, stamp) {
     credits,
     ko ? "리셋 시각을 한국 시간으로 변환하고 제품별로 분류한 뒤 중복을 제거했습니다."
        : "Reset Time groups events by product, converts timestamps to UTC and removes duplicates.",
-    ko ? "[대시보드](https://reset-time.com/ko/) · [출처와 가공 내역](https://reset-time.com/sources#reset-history) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)"
-       : "[Live dashboard](https://reset-time.com/) · [Reset data credits and changes](https://reset-time.com/sources#reset-history) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)",
+    ko ? "[출처와 가공 내역](https://reset-time.com/sources#reset-history) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)"
+       : "[Reset data credits and changes](https://reset-time.com/sources#reset-history) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)",
   );
   return result.join("\n\n");
 }
@@ -251,7 +252,7 @@ export function renderBrief(data, lang = "en", now = Date.now()) {
 }
 
 export async function loadDashboard() {
-  const response = await fetch(home + "api/summary?v=60", { signal: AbortSignal.timeout(25_000), redirect: "error" });
+  const response = await fetch(home + "/api/summary?v=60", { signal: AbortSignal.timeout(25_000), redirect: "error" });
   if (!response.ok) throw Error(`Dashboard HTTP ${response.status}`);
   return response.json();
 }

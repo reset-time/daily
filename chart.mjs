@@ -81,6 +81,6 @@ export async function png(chart) {
 
 export function illustrated(brief) {
   const href = "https://raw.githubusercontent.com/reset-time/daily/main/charts/" + brief.date + ".png";
-  const [title, ...details] = brief.github.split("\n\n");
-  return { ...brief, github: [title, `![24h and 7d sentiment with daily trends. Data tables follow.](${href})`, ...details].join("\n\n") };
+  const [title, dashboard, ...details] = brief.github.split("\n\n");
+  return { ...brief, github: [title, dashboard, `![24h and 7d sentiment with daily trends. Data tables follow.](${href})`, ...details].join("\n\n") };
 }

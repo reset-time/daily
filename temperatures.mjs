@@ -1,3 +1,5 @@
+import { home } from "./links.mjs";
+
 const day = 86_400_000;
 const count = (x) => Number.isSafeInteger(x) && x >= 0;
 const score = (x) => Number.isFinite(x) && x >= 0 && x <= 100;
@@ -104,9 +106,14 @@ export function telegramText(view, link, time, ko) {
     (ko ? "공개 한도 리셋" : "Public quota resets") +
       (recent.length ? "" : "\n" + (ko ? "지난 24시간 새 리셋 없음" : "No new resets confirmed in 24h.")) +
       (eventList ? "\n" + eventList : ""),
+    (ko ? "실시간 대시보드" : "Live dashboard") + " · " + home,
     (ko ? "상세 보고서와 출처" : "Full report and sources") + "\n" + link,
   ].filter(Boolean).join("\n\n");
 }
+export function telegramFooter(link) {
+  return `Live dashboard · <a href="${home}">${home}</a>\n<a href="${link}">Full report and sources</a>`;
+}
+
 // Avoid tabular spacing. Telegram's web preview collapses whitespace even in preformatted blocks.
 // All display names and status labels are local. Only validated announcement URLs are linked.
 export function telegramCaption(view, link, time, announcementURL) {
@@ -128,7 +135,7 @@ export function telegramCaption(view, link, time, announcementURL) {
   const lines = events.slice(0, 6).map(r =>
     '<a href="' + announcementURL(r) + '">' + r.product + '</a> · ' + labels[r.status] +
     (r.time === null ? "" : " · " + time(r.time).slice(5)));
-  const footer = '<a href="' + link + '">Full report and sources</a> · <a href="https://reset-time.com/">Live dashboard</a>';
+  const footer = telegramFooter(link);
   const summary = "<b>Public quota resets</b>" + (recent.length ? "" : "\nNo new resets confirmed in 24h.");
   const render = (lead, mix, n) => [
     title, lead, scores, mix,
